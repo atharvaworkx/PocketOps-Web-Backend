@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import Monitor, MonitorCheckRun, MonitorResult
+from .models import Monitor, MonitorCheckRun, MonitorResult, Notification
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display  = ["title", "level", "is_read", "user", "created_at"]
+    list_filter   = ["level", "is_read"]
+    ordering      = ["-created_at"]
 
 
 class MonitorResultInline(admin.TabularInline):

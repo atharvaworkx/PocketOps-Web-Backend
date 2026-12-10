@@ -4,6 +4,41 @@ from django.db import models
 from api_collections.models import Collection
 
 
+class Notification(models.Model):
+    """
+    Created automatically by the monitor checker whenever a request fails.
+    Frontend polls GET /api/monitors/notifications/ to populate the bell icon.
+    """
+
+    LEVEL_CHOICES = [
+        ("error",   "Error"),
+        ("warning", "Warning"),
+        ("info",    "Info"),
+    ]
+
+    user      = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
+    title     = models.CharField(max_length=200)
+    message   = models.TextField()
+    level     = models.CharField(max_length=20, choices=LEVEL_CHOICES, default="error")
+    is_read   = models.BooleanField(default=False)
+    # Back-links so frontend can navigate to the monitor/run
+    monitor   = models.ForeignKey(
+        "Monitor", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="notifications"
+    )
+    check_run = models.ForeignKey(
+        "MonitorCheckRun", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="notifications"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"[{self.level.upper()}] {self.title}"
+
+
 class Monitor(models.Model):
     """
     One monitor watches an entire Collection.
@@ -23,7 +58,6 @@ class Monitor(models.Model):
         default="",
         help_text="Bearer token injected into every request in this collection.",
     )
-    # How often the monitor should run (scheduler uses this as a hint)
     check_interval_minutes = models.PositiveIntegerField(default=30)
     is_active = models.BooleanField(default=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
@@ -38,9 +72,7 @@ class Monitor(models.Model):
 
 
 class MonitorCheckRun(models.Model):
-    """
-    One full sweep of all requests in a monitor's collection.
-    """
+    """One full sweep of all requests in a monitor's collection."""
 
     monitor = models.ForeignKey(
         Monitor, on_delete=models.CASCADE, related_name="check_runs"
@@ -65,14 +97,14 @@ class MonitorResult(models.Model):
     """
 
     FAILURE_REASONS = [
-        ("ok", "OK"),
-        ("timeout", "Request timed out — server too slow or unresponsive"),
+        ("ok",               "OK"),
+        ("timeout",          "Request timed out — server too slow or unresponsive"),
         ("connection_error", "Connection failed — host unreachable or DNS error"),
-        ("http_4xx", "Client error — bad request, auth failure, or resource not found"),
-        ("http_5xx", "Server error — backend crashed or threw an unhandled exception"),
-        ("http_3xx_loop", "Redirect loop or too many redirects"),
-        ("ssl_error", "SSL / TLS certificate error"),
-        ("unknown", "Unknown error"),
+        ("http_4xx",         "Client error — bad request, auth failure, or resource not found"),
+        ("http_5xx",         "Server error — backend crashed or threw an unhandled exception"),
+        ("http_3xx_loop",    "Redirect loop or too many redirects"),
+        ("ssl_error",        "SSL / TLS certificate error"),
+        ("unknown",          "Unknown error"),
     ]
 
     check_run = models.ForeignKey(
