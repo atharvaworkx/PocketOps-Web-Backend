@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "environments",
     "history",
     "bugs",
+    "monitors",
 ]
 
 MIDDLEWARE = [
