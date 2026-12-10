@@ -14,7 +14,6 @@ If a token env var is not set, the monitor is created with an empty token
 (public endpoints still work fine).
 """
 import os
-import sys
 import django
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
@@ -28,11 +27,32 @@ from monitors.models import Monitor
 from workspaces.models import Workspace
 
 # ── Target user ────────────────────────────────────────────────────────────────
-try:
-    user = User.objects.get(username="atharva")
-except User.DoesNotExist:
-    print("[seed_projects] User 'atharva' not found — skipping seed.")
-    sys.exit(0)
+# Credentials come from env vars so they never live in source code.
+# Set SEED_USERNAME / SEED_EMAIL / SEED_PASSWORD in Railway variables.
+# Defaults are only used as a fallback for local dev.
+SEED_USERNAME  = os.getenv("SEED_USERNAME", "atharva")
+SEED_EMAIL     = os.getenv("SEED_EMAIL",    "atharva@pocketops.dev")
+SEED_PASSWORD  = os.getenv("SEED_PASSWORD", "")
+
+user, user_created = User.objects.get_or_create(
+    username=SEED_USERNAME,
+    defaults={
+        "email":      SEED_EMAIL,
+        "first_name": "Atharva",
+        "last_name":  "W",
+    },
+)
+
+if user_created:
+    if SEED_PASSWORD:
+        user.set_password(SEED_PASSWORD)
+        user.save()
+        print(f"[seed_projects] Created user '{user.username}' with password from SEED_PASSWORD.")
+    else:
+        # No password set — user can register via the UI with the same username
+        print(f"[seed_projects] Created user '{user.username}' (no password — set SEED_PASSWORD env var).")
+else:
+    print(f"[seed_projects] User '{user.username}' already exists (id={user.id}).")
 
 print(f"[seed_projects] Seeding into: {user.username} (id={user.id})")
 
@@ -41,6 +61,19 @@ ws, _ = Workspace.objects.get_or_create(
     name="Personal Workspace",
     defaults={"description": "Default workspace for API testing"},
 )
+
+# Bootstrap Development environment if missing (normally created by Register view)
+from environments.models import Environment, EnvironmentVariable
+dev_env, env_created = Environment.objects.get_or_create(
+    user=user, workspace=ws, name="Development",
+    defaults={"is_active": True},
+)
+if env_created:
+    EnvironmentVariable.objects.get_or_create(
+        environment=dev_env, key="BASE_URL",
+        defaults={"value": "https://jsonplaceholder.typicode.com", "enabled": True},
+    )
+    print(f"[seed_projects] Created Development environment.")
 
 # ── Project definitions ────────────────────────────────────────────────────────
 PROJECTS = [
