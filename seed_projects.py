@@ -44,15 +44,17 @@ user, user_created = User.objects.get_or_create(
 )
 
 if user_created:
-    if SEED_PASSWORD:
-        user.set_password(SEED_PASSWORD)
-        user.save()
-        print(f"[seed_projects] Created user '{user.username}' with password from SEED_PASSWORD.")
-    else:
-        # No password set — user can register via the UI with the same username
-        print(f"[seed_projects] Created user '{user.username}' (no password — set SEED_PASSWORD env var).")
+    print(f"[seed_projects] Created user '{user.username}'.")
 else:
     print(f"[seed_projects] User '{user.username}' already exists (id={user.id}).")
+
+# Always update the password from env var so it stays in sync with Railway variables
+if SEED_PASSWORD:
+    user.set_password(SEED_PASSWORD)
+    user.save()
+    print(f"[seed_projects] Password set/updated for '{user.username}'.")
+else:
+    print(f"[seed_projects] WARNING: SEED_PASSWORD not set — user may not be able to log in.")
 
 print(f"[seed_projects] Seeding into: {user.username} (id={user.id})")
 
