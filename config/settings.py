@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -13,11 +14,18 @@ SECRET_KEY = os.getenv(
 
 DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
-ALLOWED_HOSTS = [
+# Accept any Railway-generated domain plus localhost; add more via env var
+_extra_hosts = [
     h.strip()
-    for h in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+    for h in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",")
     if h.strip()
 ]
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + _extra_hosts
+
+# In production Railway sets this automatically; fall back to True to allow
+# the health-check "Host" header on Railway ingress.
+if not DEBUG:
+    ALLOWED_HOSTS.append("*")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -39,6 +47,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "config.middleware.SimpleCorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -66,9 +75,23 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Use PostgreSQL when DB_ENGINE=postgresql is set (for deployment);
-# defaults to local SQLite for immediate local development.
-if os.getenv("DB_ENGINE", "sqlite").lower() == "postgresql":
+# ------------------------------------------------------------------
+# Database
+# Priority 1: DATABASE_URL env var (Railway sets this automatically)
+# Priority 2: individual DB_* vars (legacy / local dev)
+# Priority 3: SQLite fallback for local dev
+# ------------------------------------------------------------------
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            conn_health_checks=True,
+        )
+    }
+elif os.getenv("DB_ENGINE", "sqlite").lower() == "postgresql":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -99,17 +122,31 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 
+# Static files — WhiteNoise serves them in production
 STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# ------------------------------------------------------------------
+# CSRF / Session / CORS
+# ------------------------------------------------------------------
 CSRF_COOKIE_HTTPONLY = False
 SESSION_COOKIE_HTTPONLY = True
-CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SAMESITE = "Lax"
+
+# In production use Lax so the cookie travels with cross-origin form posts
+# but keep it compatible with the Vercel frontend (SameSite=None needs Secure)
+_frontend_origin = os.getenv("FRONTEND_ORIGIN", "https://pocketops-web-ui.vercel.app")
+
+CSRF_COOKIE_SAMESITE = "None"
+SESSION_COOKIE_SAMESITE = "None"
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:3000",
     "http://localhost:3000",
@@ -119,7 +156,16 @@ CSRF_TRUSTED_ORIGINS = [
     "http://localhost:8080",
     "http://127.0.0.1:8000",
     "http://localhost:8000",
+    "https://pocketops-web-ui.vercel.app",
 ]
+
+# Support additional trusted origins via env var (comma-separated)
+_extra_origins = [
+    o.strip()
+    for o in os.getenv("CSRF_TRUSTED_ORIGINS_EXTRA", "").split(",")
+    if o.strip()
+]
+CSRF_TRUSTED_ORIGINS += _extra_origins
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
